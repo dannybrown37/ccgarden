@@ -706,7 +706,9 @@ def _render_leaf_paints(
     """One single-stop gradient per leaf colour, so leaves share a paint."""
     paints = []
     for index in range(len(LEAF_COLORS)):
-        animate = animations[index] if animations else ''
+        animate = (
+            animations[index] if animations is not None and animations else ''
+        )
         paints.append(
             f'<linearGradient id="{LEAF_PAINT_ID}{index}">'
             f'<stop offset="0%" '
@@ -1055,7 +1057,7 @@ def _star_field() -> list[tuple[float, float, float, float, float]]:
     rng = random.Random('ccgarden-stars')
     stars = []
     for _ in range(STAR_COUNT):
-        depth = rng.random() ** 0.6
+        depth = math.pow(rng.random(), 0.6)
         stars.append(
             (
                 rng.uniform(4, VIEWBOX_WIDTH - 4),
@@ -2143,10 +2145,11 @@ def _bush_radius(tool_count: int) -> float:
     while still giving a rarely-used tool a visible bush instead of
     vanishing.
     """
-    growth = (
+    growth = math.pow(
         min(tool_count, BUSH_TOOL_COUNT_SATURATION)
-        / BUSH_TOOL_COUNT_SATURATION
-    ) ** BUSH_GROWTH_EXPONENT
+        / BUSH_TOOL_COUNT_SATURATION,
+        BUSH_GROWTH_EXPONENT,
+    )
     return BUSH_RADIUS_MIN + (BUSH_RADIUS_MAX - BUSH_RADIUS_MIN) * growth
 
 
@@ -2245,10 +2248,11 @@ def _sunflower_height(prompts: int) -> float:
     so a fractional exponent above 0.5 keeps the busiest repo visibly the
     tallest while a barely-touched repo still gets a stalk you can see.
     """
-    growth = (
+    growth = math.pow(
         min(prompts, SUNFLOWER_PROMPTS_SATURATION)
-        / SUNFLOWER_PROMPTS_SATURATION
-    ) ** SUNFLOWER_GROWTH_EXPONENT
+        / SUNFLOWER_PROMPTS_SATURATION,
+        SUNFLOWER_GROWTH_EXPONENT,
+    )
     return (
         SUNFLOWER_HEIGHT_MIN
         + (SUNFLOWER_HEIGHT_MAX - SUNFLOWER_HEIGHT_MIN) * growth
