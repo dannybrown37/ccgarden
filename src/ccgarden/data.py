@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import sqlite3
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -363,7 +364,7 @@ def _load_cache_totals(
         f'FROM daily_totals{days.clause()}',
         days.params,
     ).fetchone()
-    return row[0], row[1]
+    return int(row[0]), int(row[1])
 
 
 def _load_total_tokens(
@@ -383,7 +384,7 @@ def _load_total_tokens(
         f'FROM daily_totals{days.clause()}',
         days.params,
     ).fetchone()
-    return row[0]
+    return int(row[0])
 
 
 # A gap shorter than this is a weekend, not a dormancy, and shouldn't
@@ -1121,7 +1122,7 @@ def _vitality_today(rings: list[DayRing]) -> float:
     if not rings:
         return 1.0
     gap = (date.today() - date.fromisoformat(rings[-1].day)).days
-    return 0.5 ** (max(gap, 0) / DORMANCY_HALF_LIFE_DAYS)
+    return math.pow(0.5, max(gap, 0) / DORMANCY_HALF_LIFE_DAYS)
 
 
 def _load_hours(
@@ -1246,7 +1247,7 @@ def _load_recent_sessions(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def _idle_days(last_day: str | None) -> int | None:
-    if not last_day:
+    if last_day is None or not last_day:
         return None
     return max((date.today() - date.fromisoformat(last_day)).days, 0)
 

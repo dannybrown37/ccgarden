@@ -416,7 +416,7 @@ def combo_name(label: str) -> str:
     match = re.fullmatch(r'(.*?)\s*\((\w+)\)', label)
     model = label
     if match:
-        model, effort = match.groups()
+        model, effort = str(match[1]), str(match[2])
     model = model.strip('<>').removeprefix('claude-')
     parts = [p for p in model.split('-') if not re.fullmatch(r'\d{8}', p)]
     if parts and parts[0] in {'opus', 'sonnet', 'haiku'}:

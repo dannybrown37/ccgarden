@@ -480,7 +480,7 @@ def _floored_metrics(metrics: list[float]) -> list[float]:
         grown = {i for i, v in enumerate(metrics) if v < share * total}
         if grown <= floored:
             break
-        floored |= grown
+        floored.update(grown)
     return [
         share * total if i in floored else v for i, v in enumerate(metrics)
     ]
@@ -672,7 +672,7 @@ def _render_plant_defs(species: set[str] | None = None) -> str:
     Only the species in use are emitted -- each costs four symbols
     (three wind phases and a still copy for the legend).
     """
-    wanted = sorted(species) if species else ['sprout']
+    wanted = sorted(species) if species is not None and species else ['sprout']
     plants = ''.join(
         _plant_symbol(name, SPECIES[name].shadow_r, SPECIES[name].body)
         for name in wanted
@@ -996,7 +996,9 @@ def _timeline_sprinkler_strengths(
 ) -> list[float]:
     idle = timeline.branch_idle_days.get(repo) or []
     counts = timeline.branch_recent_sessions.get(repo)
-    recent: list[int | None] = list(counts) if counts else [None] * len(idle)
+    recent: list[int | None] = (
+        list(counts) if counts is not None and counts else [None] * len(idle)
+    )
     return [
         _sprinkler_strength(d, n) for d, n in zip(idle, recent, strict=True)
     ]
@@ -3717,7 +3719,7 @@ def _timeline_final_skills(timeline: GardenTimeline) -> list[SkillFruit]:
         Fruit(
             skill=s,
             count=timeline.skill_days[s][-1].count
-            if timeline.skill_days.get(s)
+            if bool(timeline.skill_days.get(s))
             else 0,
         )
         for s in timeline.skill_order

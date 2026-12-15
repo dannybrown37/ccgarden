@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from collections.abc import Iterable, Iterator, Sequence
+from typing import Any, TypedDict
 
 DEFAULT_LOG_ROOT = Path.home() / '.claude' / 'projects'
 DEFAULT_DB_PATH = Path.home() / '.claude' / 'ccstats.db'
@@ -130,15 +131,15 @@ class UsageStats:
     thinking_blocks: int = 0
     subagent_runs: int = 0
     longest_prompt_chars: int = 0
-    models: Counter = field(default_factory=Counter)
-    tools: Counter = field(default_factory=Counter)
-    skills: Counter = field(default_factory=Counter)
+    models: Counter[str] = field(default_factory=Counter)
+    tools: Counter[str] = field(default_factory=Counter)
+    skills: Counter[str] = field(default_factory=Counter)
     # Prompts keyed by local hour (0-23) -- when you were at the keyboard,
     # which drives the garden's time of day. Prompts rather than records,
     # since a long agentic run shouldn't count as hours of presence.
-    hours: Counter = field(default_factory=Counter)
-    efforts: Counter = field(default_factory=Counter)
-    model_effort_counts: Counter = field(default_factory=Counter)
+    hours: Counter[int] = field(default_factory=Counter)
+    efforts: Counter[str] = field(default_factory=Counter)
+    model_effort_counts: Counter[str] = field(default_factory=Counter)
     model_usage: dict[str, ModelUsage] = field(default_factory=dict)
     model_effort_usage: dict[str, ModelUsage] = field(default_factory=dict)
     output_tokens_by_day: dict[date, int] = field(default_factory=dict)
@@ -189,7 +190,7 @@ class TurnTracker:
     to subtract an approval wait that is never logged.
     """
 
-    models: Counter = field(default_factory=Counter)
+    models: Counter[str] = field(default_factory=Counter)
     previous_stamp: datetime | None = None
     model_ms: float = 0.0
 
@@ -212,7 +213,7 @@ class TurnTracker:
         self.previous_stamp = stamp
 
     def note_reply(self, model: str | None, stamp: datetime | None) -> None:
-        if model:
+        if model is not None and model:
             self.models[model] += 1
         self.note_record(stamp, from_model=True)
 
@@ -243,7 +244,7 @@ def find_logs(roots: list[Path]) -> list[Path]:
     return logs
 
 
-def iter_records(path: Path) -> Iterator[dict]:
+def iter_records(path: Path) -> Iterator[dict[str, Any]]:
     """Yield parsed records, skipping lines left truncated by a crash."""
     with path.open(encoding='utf-8', errors='replace') as handle:
         for raw in handle:
@@ -259,7 +260,7 @@ def iter_records(path: Path) -> Iterator[dict]:
 
 
 def parse_timestamp(raw: str | None) -> datetime | None:
-    if not raw:
+    if raw is None:
         return None
     try:
         return datetime.fromisoformat(raw.replace('Z', '+00:00'))
@@ -267,7 +268,7 @@ def parse_timestamp(raw: str | None) -> datetime | None:
         return None
 
 
-def is_prompt(record: dict) -> bool:
+def is_prompt(record: dict[str, Any]) -> bool:
     """True for text the human typed, not a tool result or injected note."""
     if record.get('type') != 'user':
         return False
@@ -286,16 +287,15 @@ def is_prompt(record: dict) -> bool:
     return False
 
 
-def prompt_text(record: dict) -> str:
-    content = record.get('message', {}).get('content')
+def prompt_text(record: dict[str, Any]) -> str:
+    content: object = record.get('message', {}).get('content')
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return ''.join(
-            block.get('text', '')
-            for block in content
-            if isinstance(block, dict)
-        )
+        texts: list[object] = [
+            block.get('text') for block in content if isinstance(block, dict)
+        ]
+        return ''.join(text for text in texts if isinstance(text, str))
     return ''
 
 
@@ -317,7 +317,7 @@ def slash_command_skill(text: str) -> str | None:
     message_match = _COMMAND_MESSAGE_RE.search(text)
     if not message_match or message_match.start() > name_match.start():
         return None
-    return name_match.group(1).lstrip('/').strip() or None
+    return str(name_match[1]).lstrip('/').strip() or None
 
 
 def count_patch_lines(patch: object) -> tuple[int, int]:
@@ -354,7 +354,7 @@ def in_window(
 
 def model_effort_label(model: str, effort: str | None) -> str:
     """Combine model and reasoning effort into one cloud label."""
-    return f'{model} ({effort})' if effort else model
+    return f'{model} ({effort})' if effort is not None and effort else model
 
 
 def _accumulate_usage(
@@ -367,7 +367,7 @@ def _accumulate_usage(
     usage.cache_write_tokens += cache_write
 
 
-def _tally_content_blocks(stats: UsageStats, message: dict) -> None:
+def _tally_content_blocks(stats: UsageStats, message: dict[str, Any]) -> None:
     for block in message.get('content', []):
         if not isinstance(block, dict):
             continue
@@ -383,7 +383,9 @@ def _tally_content_blocks(stats: UsageStats, message: dict) -> None:
                     stats.skills[skill] += 1
 
 
-def tally_assistant(stats: UsageStats, record: dict, day: date | None) -> None:
+def tally_assistant(
+    stats: UsageStats, record: dict[str, Any], day: date | None
+) -> None:
     message = record.get('message', {})
     stats.replies += 1
 
@@ -432,8 +434,8 @@ def track_span(stats: UsageStats, stamp: datetime) -> None:
         stats.last_seen = stamp
 
 
-def is_turn_boundary(record: dict) -> bool:
-    return (
+def is_turn_boundary(record: dict[str, Any]) -> bool:
+    return bool(
         record.get('type') == 'system'
         and record.get('subtype') == TURN_DURATION_SUBTYPE
     )
@@ -441,7 +443,7 @@ def is_turn_boundary(record: dict) -> bool:
 
 def tally_turn_duration(
     stats: UsageStats,
-    record: dict,
+    record: dict[str, Any],
     turn: TurnTracker,
 ) -> None:
     duration = record.get('durationMs')
@@ -453,7 +455,7 @@ def tally_turn_duration(
         return
 
     stats.model_durations_ms.append(model_ms)
-    if model:
+    if model is not None:
         stats.model_durations_ms_by_model.setdefault(model, []).append(
             model_ms,
         )
@@ -461,7 +463,7 @@ def tally_turn_duration(
 
 def tally_record(
     stats: UsageStats,
-    record: dict,
+    record: dict[str, Any],
     stamp: datetime | None,
     turn: TurnTracker,
 ) -> None:
@@ -480,7 +482,7 @@ def tally_record(
             len(text),
         )
         skill = slash_command_skill(text)
-        if skill:
+        if skill is not None:
             stats.skills[skill] += 1
         turn.begin_turn(stamp)
     elif record.get('type') == 'user':
@@ -495,7 +497,7 @@ def tally_record(
 
 def tally_line(
     stats: UsageStats,
-    record: dict,
+    record: dict[str, Any],
     stamp: datetime | None,
     turn: TurnTracker,
 ) -> None:
@@ -642,7 +644,7 @@ def resolve_repo_roots(cwds: Iterable[str | None]) -> dict[str, Path]:
     and is itself a scratch dir is dropped rather than invented into a repo
     named after it.
     """
-    distinct = sorted({cwd for cwd in cwds if cwd})
+    distinct = sorted({cwd for cwd in cwds if cwd is not None and cwd})
     resolved: dict[str, Path] = {}
     unresolved: list[str] = []
 
@@ -675,9 +677,11 @@ def label_repo_roots(roots: Iterable[Path]) -> dict[Path, str]:
     }
 
 
-def split_turns(records: Iterable[dict]) -> Iterator[list[dict]]:
+def split_turns(
+    records: Iterable[dict[str, Any]],
+) -> Iterator[list[dict[str, Any]]]:
     """Records grouped into turns, each opened by a typed prompt."""
-    turn: list[dict] = []
+    turn: list[dict[str, Any]] = []
     for record in records:
         if turn and is_prompt(record):
             yield turn
@@ -687,7 +691,7 @@ def split_turns(records: Iterable[dict]) -> Iterator[list[dict]]:
         yield turn
 
 
-def _tool_paths(record: dict) -> Iterator[tuple[str, str]]:
+def _tool_paths(record: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """(tool, absolute path) for each file a reply's tool calls name."""
     if record.get('type') != 'assistant':
         return
@@ -697,7 +701,11 @@ def _tool_paths(record: dict) -> Iterator[tuple[str, str]]:
             continue
         name = block.get('name')
         tool_input = block.get('input')
-        if name not in PATH_TOOLS or not isinstance(tool_input, dict):
+        if (
+            not isinstance(name, str)
+            or name not in PATH_TOOLS
+            or not isinstance(tool_input, dict)
+        ):
             continue
         raw = next(
             (
@@ -726,9 +734,9 @@ class TurnClues:
     cwd: str | None = None
 
 
-def turn_clues(turn: list[dict]) -> TurnClues:
+def turn_clues(turn: list[dict[str, Any]]) -> TurnClues:
     clues = TurnClues()
-    cwds: Counter = Counter()
+    cwds: Counter[str] = Counter()
     for record in turn:
         cwd = record.get('cwd')
         if isinstance(cwd, str) and cwd:
@@ -782,7 +790,7 @@ class RepoAttribution:
     aliases: dict[str, str] = field(default_factory=dict)
 
     def _cwd_root(self, cwd: str | None) -> Path | None:
-        if not cwd:
+        if cwd is None or not cwd:
             return None
         if cwd not in self.root_by_cwd:
             self.root_by_cwd.update(resolve_repo_roots([cwd]))
@@ -807,7 +815,7 @@ class RepoAttribution:
             self.first_cwd[log],
         )
 
-    def turn_label(self, turn: list[dict], log: Path) -> str:
+    def turn_label(self, turn: list[dict[str, Any]], log: Path) -> str:
         root = self.turn_root(turn_clues(turn), log)
         label = (
             UNKNOWN_REPO if root is None else self.labels.get(root, root.name)
@@ -1606,7 +1614,7 @@ def humanize(value: int) -> str:
 
 def supports_color() -> bool:
     """Whether the terminal we're writing to can render ANSI colors."""
-    return sys.stdout.isatty() and not os.environ.get('NO_COLOR')
+    return bool(sys.stdout.isatty()) and not os.environ.get('NO_COLOR', '')
 
 
 def colorize(text: str, *codes: str, color: bool) -> str:
@@ -1985,7 +1993,13 @@ def run_cartoon_stats(since: str | None = None) -> str | None:
     return result.stdout
 
 
-def parse_cartoon_stats(output: str) -> dict:
+class CartoonStats(TypedDict):
+    calls: int
+    tokens_saved: int
+    by_adapter: dict[str, dict[str, int]]
+
+
+def parse_cartoon_stats(output: str) -> CartoonStats:
     """Parse `cartoon stats`'s calls/tokens_saved/by_adapter text output."""
     calls = 0
     tokens_saved = 0
@@ -2019,14 +2033,14 @@ CARTOON_ROW_WIDTH = 20
 
 
 def cartoon_lines(
-    stats: dict | None,
+    stats: CartoonStats | None,
     since: str | None,
 ) -> list[str]:
     if not stats or not stats['calls']:
         return []
 
     tokens_saved = humanize(stats['tokens_saved'])
-    label = f'--since {since}' if since else 'all time'
+    label = f'--since {since}' if since is not None and since else 'all time'
     lines = [
         f'  cartoon ({label})',
         f'    {"calls":<{CARTOON_ROW_WIDTH}} {stats["calls"]:>10,}',
@@ -2068,7 +2082,7 @@ def mix_row(label: str, count: int, total: int, peak: int) -> str:
     )
 
 
-def ranked_lines(heading: str, counts: Counter, limit: int) -> list[str]:
+def ranked_lines(heading: str, counts: Counter[str], limit: int) -> list[str]:
     if not counts:
         return []
     ranked = counts.most_common(limit)
@@ -2118,7 +2132,7 @@ def format_report(
     cost: CostBreakdown | None = None,
     repos: list[RepoReport] | None = None,
     explain: bool = False,
-    cartoon: dict | None = None,
+    cartoon: CartoonStats | None = None,
     cartoon_since: str | None = DEFAULT_CARTOON_SINCE,
 ) -> str:
     if width is None:
@@ -2186,7 +2200,7 @@ def format_report(
     return '\n'.join(line.rstrip() for line in lines)
 
 
-def cost_as_dict(cost: CostBreakdown | None) -> dict | None:
+def cost_as_dict(cost: CostBreakdown | None) -> dict[str, object] | None:
     if cost is None:
         return None
     return {
@@ -2200,7 +2214,7 @@ def cost_as_dict(cost: CostBreakdown | None) -> dict | None:
     }
 
 
-def duration_as_dict(durations: list[float]) -> dict:
+def duration_as_dict(durations: list[float]) -> dict[str, object]:
     return {
         'turns': len(durations),
         'p50': percentile(durations, P50),
@@ -2208,7 +2222,7 @@ def duration_as_dict(durations: list[float]) -> dict:
     }
 
 
-def turn_duration_as_dict(stats: UsageStats) -> dict:
+def turn_duration_as_dict(stats: UsageStats) -> dict[str, object]:
     by_model = stats.model_durations_ms_by_model.items()
     return {
         'model_time': duration_as_dict(stats.model_durations_ms),
@@ -2221,7 +2235,7 @@ def turn_duration_as_dict(stats: UsageStats) -> dict:
     }
 
 
-def repo_as_dict(repo: RepoReport) -> dict:
+def repo_as_dict(repo: RepoReport) -> dict[str, object]:
     stats = repo.stats
     return {
         'repo': repo.label,
@@ -2248,8 +2262,8 @@ def stats_as_dict(
     stats: UsageStats,
     cost: CostBreakdown | None = None,
     repos: list[RepoReport] | None = None,
-    cartoon: dict | None = None,
-) -> dict:
+    cartoon: CartoonStats | None = None,
+) -> dict[str, object]:
     first, last = stats.first_seen, stats.last_seen
     return {
         'span': {
@@ -2518,11 +2532,11 @@ def _db_load_counters(
     )
 
 
-def _db_load_keyed_counter(
+def _db_load_keyed_counter[K](
     conn: sqlite3.Connection,
     table: str,
     key_col: str,
-    target: Counter,
+    target: Counter[K],
     *,
     where: str,
     params: list[str],
