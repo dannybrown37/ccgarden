@@ -283,6 +283,7 @@ an exception.
 ```sh
 uv sync
 uv run pytest
+uv run pytest --cov            # line coverage; CI fails below fail_under in pyproject.toml
 uv run ruff check .
 uv run ruff format .
 uv run ccgarden --no-open     # regenerate without launching a browser

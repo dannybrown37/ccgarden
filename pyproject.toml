@@ -88,9 +88,17 @@ docstring-code-format = true
 [tool.ty.src]
 include = ["src"]
 
+[tool.coverage.run]
+source = ["src/ccgarden"]
+
+[tool.coverage.report]
+# CI floor: `pytest --cov` fails below this. Raise it as coverage grows.
+fail_under = 94
+
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    "pytest-cov==7.1.0",
     "ruff>=0.16.0",
 ]
 
