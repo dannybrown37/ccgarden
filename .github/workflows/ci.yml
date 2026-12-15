@@ -37,5 +37,6 @@ jobs:
       - name: Type-check
         run: uv run --with ty ty check
 
+      # Fails if line coverage drops below fail_under in pyproject.toml.
       - name: Pytest
-        run: uv run pytest -q
+        run: uv run pytest -q --cov --cov-report=term-missing:skip-covered
